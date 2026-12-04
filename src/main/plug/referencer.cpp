@@ -1425,54 +1425,65 @@ namespace lsp
 
         void referencer::process_file_requests()
         {
-            for (size_t i=0; i<meta::referencer::AUDIO_SAMPLES; ++i)
+            size_t changes;
+
+            do
             {
-                afile_t  *af        = &vSamples[i];
-                if (af->pFile == NULL)
-                    continue;
+                changes = 0;
 
-                // Get path
-                plug::path_t *path = af->pFile->buffer<plug::path_t>();
-                if (path == NULL)
-                    continue;
-
-                // If there is new load request and loader is idle, then wake up the loader
-                if ((path->pending()) && (af->pLoader->idle()))
+                for (size_t i=0; i<meta::referencer::AUDIO_SAMPLES; ++i)
                 {
-                    // Try to submit task
-                    if (pExecutor->submit(af->pLoader))
+                    afile_t  * const af     = &vSamples[i];
+                    if (af->pFile == NULL)
+                        continue;
+
+                    // Get path
+                    plug::path_t * const path   = af->pFile->buffer<plug::path_t>();
+                    if (path == NULL)
+                        continue;
+
+                    // If there is new load request and loader is idle, then wake up the loader
+                    if ((path->pending()) && (af->pLoader->idle()))
                     {
-                        af->nStatus     = STATUS_LOADING;
-                        lsp_trace("successfully submitted loader task");
-                        path->accept();
+                        // Try to submit task
+                        if (pExecutor->submit(af->pLoader))
+                        {
+                            af->nStatus     = STATUS_LOADING;
+                            lsp_trace("successfully submitted loader task");
+                            path->accept();
+                            ++changes;
+                        }
                     }
-                }
-                else if ((path->accepted()) && (af->pLoader->completed()))
-                {
-                    // Commit the result and trigger for sync
-                    lsp::swap(af->pLoaded, af->pSample);
-                    af->nStatus             = af->pLoader->code();
-                    af->nLength             = (af->nStatus == STATUS_OK) ? af->pSample->length() : 0;
-                    af->bSync               = true;
 
-                    // Now we can surely commit changes and reset task state
-                    path->commit();
-                    af->pLoader->reset();
+                    if ((path->accepted()) && (af->pLoader->completed()))
+                    {
+                        // Commit the result and trigger for sync
+                        lsp::swap(af->pLoaded, af->pSample);
+                        af->nStatus             = af->pLoader->code();
+                        af->nLength             = (af->nStatus == STATUS_OK) ? af->pSample->length() : 0;
+                        af->bSync               = true;
 
-                    // Update loop range to make not possible to go out of sample memory region
-                    if (i == nPlaySample)
-                        bSyncLoopMesh   = true;
-                    update_playback_state();
-                    update_loop_ranges();
-                }
-            }
+                        // Now we can surely commit changes and reset task state
+                        path->commit();
+                        af->pLoader->reset();
+                        ++changes;
+
+                        // Update loop range to make not possible to go out of sample memory region
+                        if (i == nPlaySample)
+                            bSyncLoopMesh   = true;
+                        update_playback_state();
+                        update_loop_ranges();
+                    }
+                } // for
+
+            } while (changes > 0);
         }
 
         void referencer::output_file_data()
         {
             for (size_t i=0; i<meta::referencer::AUDIO_SAMPLES; ++i)
             {
-                afile_t *af         = &vSamples[i];
+                afile_t * const af      = &vSamples[i];
 
                 for (size_t j=0; j<meta::referencer::AUDIO_LOOPS; ++j)
                 {
